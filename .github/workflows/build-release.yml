@@ -54,7 +54,7 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends openssh-client python3
+          apt-get install -y --no-install-recommends openssh-client openssh-server python3
           rm -rf /var/lib/apt/lists/*
 
       - name: Verify toolchain
@@ -62,6 +62,9 @@ jobs:
 
       - name: Build and test Terminal
         run: make -j2 test PALM_TOOLCHAIN_ROOT="$GITHUB_WORKSPACE/.dependencies/palm-toolchain"
+
+      - name: Test password and Ed25519 shells against OpenSSH
+        run: bash tests/live-ssh.sh build/host-test
 
       - name: Upload Terminal PRC
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

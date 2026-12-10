@@ -168,7 +168,8 @@ static int exercise(int sock, unsigned port, PtLogin *login, PtKeyIO *key, const
             check(pt_dispatch(PT_CONNECT, login, 0, 0) == PT_OK, "Pinned SSH setup failed");
             received = fed = sent = pending = 0;
         } else if (status == PT_CONNECTED) {
-            char command[] = "stty size; yes data | head -c 100000; printf '\\033[2J\\033[Hverified-%s\\n' shell";
+            char command[] = "stty size && yes data | head -c 100000 && "
+                             "printf '\\033[2J\\033[Hverified-%s\\n' shell";
             check(pt_dispatch(PT_INPUT_LINE, command, sizeof(command) - 1, 0) == PT_OK,
                   "Terminal input line failed");
             phase = 1;

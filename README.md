@@ -83,7 +83,9 @@ See [Tungsten E2 verification](tests/E2.md) for the emulator setup and performan
 
 ### Automated builds and releases
 
-GitHub Actions runs `make test` on pushes to `main` and on manual runs. Each successful build keeps `Terminal.prc` as a workflow artifact for 30 days. The workflow uses the pinned Palm SDK image and a pinned checkout of the Palm toolchain build scripts. The repository needs **Read** access under **Manage Actions access** in the private `palm-toolchain-sdk` package settings.
+GitHub Actions runs `make test` on pushes to `main`, version tags, and manual runs. Before uploading the PRC, it starts a disposable OpenSSH server on loopback and runs the shell harness twice, using a password and then an encrypted Ed25519 key. Each session opens a PTY and streams 100,000 bytes with the server's rekey limit set to 64 KiB. To repeat this step in a disposable Linux build container with `openssh-server` installed, run `bash tests/live-ssh.sh build/host-test` as root.
+
+Each successful build keeps `Terminal.prc` as a workflow artifact for 30 days. The workflow uses the pinned Palm SDK image and a pinned checkout of the Palm toolchain build scripts. The repository needs **Read** access under **Manage Actions access** in the private `palm-toolchain-sdk` package settings.
 
 To create a release, set both `AppVersion` resources in `resources/app.rcp`, push the version commit, and push the matching tag, such as `v0.1.1`. A passing tag build creates a draft release with `Terminal.prc`, the upstream source archives, and SHA-256 checksums. Review the draft before publishing it on GitHub.
 
