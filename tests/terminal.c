@@ -31,6 +31,37 @@ static void scrollback_test(void)
     pt_dispatch(PT_LIVE, NULL, 0, 0);
 }
 
+static void check_first_column(const char *expected, const char *message)
+{
+    uint8_t cells[PT_GRID_COLS * PT_CELL_BYTES];
+    for (unsigned row = 0; expected[row]; row++) {
+        check(pt_dispatch(PT_ROW, cells, sizeof(cells), row) == PT_OK, message);
+        uint32_t code = pt_le32(cells) & PT_CELL_CODE_MASK;
+        check((code ? code : ' ') == (uint8_t)expected[row], message);
+    }
+}
+
+static void screen_scroll_test(void)
+{
+    check(pt_dispatch(PT_RESIZE, NULL, 4, 8) == PT_OK, "Could not resize test screen");
+    remote_output("\033[2J\033[HA\r\nB\r\nC\r\nD\r\nE\r\nF\r\nG\r\nH\r\nI");
+    check_first_column("FGHI", "Full-screen scroll changed row order");
+    check(pt_dispatch(PT_SCROLL, NULL, 0, 2) == 2, "Could not read rotated scrollback");
+    check_first_column("DEFG", "Full-screen scroll changed history order");
+    pt_dispatch(PT_LIVE, NULL, 0, 0);
+
+    remote_output("\033[2T");
+    check_first_column("  FG", "Reverse scroll changed row order");
+    remote_output("\033[H1\033[2;1H2\033[2;3r\033[S\033[r\033[3;1H3");
+    check_first_column("1F3G", "Scrolling between margins changed other rows");
+
+    remote_output("\033[?1049h\033[Hk\r\nl\r\nm\r\nn\r\no");
+    check(pt_dispatch(PT_RESIZE, NULL, 4, 9) == PT_OK, "Could not resize alternate screen");
+    check_first_column("lmno", "Resize lost scrolled alternate-screen content");
+    remote_output("\033[?1049l");
+    check_first_column("1F3G", "Resize lost scrolled primary-screen content");
+}
+
 static void colors_test(void)
 {
     uint8_t before[PT_GRID_COLS * PT_CELL_BYTES], after[sizeof(before)];
@@ -74,7 +105,8 @@ void terminal_test(void)
     check(!terminal_open(&session), "Could not open the test terminal");
     scrollback_test();
     colors_test();
+    screen_scroll_test();
     input_test();
     pt_dispatch(PT_STOP, NULL, 0, 0);
-    puts("Verified scrollback redraw, terminal colors, and line submission");
+    puts("Verified screen scrolling and resize, scrollback redraw, terminal colors, and line submission");
 }

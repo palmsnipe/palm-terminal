@@ -65,7 +65,7 @@ Open **Settings** on the home screen or **Menu → Appearance** in a shell. The 
 
 ## Build and test
 
-Install [Palm Toolchain](https://github.com/palmsnipe/palm-toolchain) with a user-supplied Palm OS 5 SDK. The default expects the toolchain checkout next to this project. Clang, Python 3, Node.js, and OpenSSH's `ssh-keygen` are used by the build or tests.
+Install [Palm Toolchain](https://github.com/palmsnipe/palm-toolchain) with a user-supplied Palm OS 5 SDK. The default expects the toolchain checkout next to this project. The build and tests also use Clang, Python 3, Node.js, `patch`, and OpenSSH's `ssh-keygen`.
 
 ```sh
 make PALM_TOOLCHAIN_ROOT=/path/to/palm-toolchain

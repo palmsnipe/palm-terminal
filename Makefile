@@ -98,14 +98,15 @@ VTERM := $(DEP_ROOT)/vterm
 OPENSSH := $(DEP_ROOT)/openssh
 WOLF_CRYPTO_SOURCES := aes asn coding curve25519 ed25519 ecc error fe_operations ge_operations hmac kdf memory random sha256 sha512 sha3 wc_mlkem wc_mlkem_poly wolfmath sp_int sp_c32 hash signature wc_port
 SSH_SOURCES := ssh io port ossh
-VTERM_SOURCES := encoding keyboard mouse parser pen screen state unicode vterm
+VTERM_SOURCES := $(addprefix $(VTERM)/src/,encoding.c keyboard.c mouse.c parser.c pen.c) \
+	$(BUILD_DIR)/vterm-screen.c $(addprefix $(VTERM)/src/,state.c unicode.c vterm.c)
 NATIVE_SOURCES := src/backend.c src/key.c src/entropy.c $(BUILD_DIR)/ssh-internal.c \
 	$(addsuffix .c,$(addprefix $(WOLFSSL)/wolfcrypt/src/,$(WOLF_CRYPTO_SOURCES))) \
 	$(addsuffix .c,$(addprefix $(WOLFSSH)/src/,$(SSH_SOURCES))) \
-	$(addsuffix .c,$(addprefix $(VTERM)/src/,$(VTERM_SOURCES))) \
+	$(VTERM_SOURCES) \
 	$(BUILD_DIR)/bcrypt-pbkdf.c $(OPENSSH)/openbsd-compat/blowfish.c
 ARM_SOURCES := src/arm_entry.S src/arm_runtime.c src/blowfish_arm.S $(NATIVE_SOURCES)
-NATIVE_INCLUDES := -Isrc -I$(WOLFSSL) -I$(WOLFSSH) -I$(VTERM)/include -Isrc/bcrypt -I$(OPENSSH)/openbsd-compat
+NATIVE_INCLUDES := -Isrc -I$(WOLFSSL) -I$(WOLFSSH) -I$(VTERM)/include -I$(VTERM)/src -Isrc/bcrypt -I$(OPENSSH)/openbsd-compat
 NATIVE_FLAGS := -std=gnu17 -O2 -DWOLFSSL_USER_SETTINGS -DNDEBUG $(NATIVE_INCLUDES)
 ARM_FLAGS := --target=armv4t-none-eabi -march=armv4t -marm -ffreestanding -fno-builtin \
 	-fno-pic -fno-jump-tables -ffunction-sections -fdata-sections -fno-unwind-tables \
@@ -121,10 +122,14 @@ $(BUILD_DIR)/ssh-internal.c: tools/ports.py $(DEP_ROOT)/.ready | $(BUILD_DIR)
 $(BUILD_DIR)/bcrypt-pbkdf.c: tools/ports.py $(DEP_ROOT)/.ready | $(BUILD_DIR)
 	python3 $< bcrypt $(DEP_ROOT) $@
 
+$(BUILD_DIR)/vterm-screen.c: tools/libvterm-scroll.patch $(DEP_ROOT)/.ready | $(BUILD_DIR)
+	patch -s -f -F 0 -o $@.tmp $(VTERM)/src/screen.c < $<
+	mv $@.tmp $@
+
 $(BUILD_DIR)/terminal-font.h: tools/font.py $(DEP_ROOT)/.ready | $(BUILD_DIR)
 	python3 $< $(DEP_ROOT)/font $@
 
-$(BUILD_DIR)/arm.bin: $(BUILD_DIR)/ssh-internal.c $(BUILD_DIR)/bcrypt-pbkdf.c $(BUILD_DIR)/terminal-font.h $(wildcard src/*.h src/freestanding/*.h src/bcrypt/*.h) \
+$(BUILD_DIR)/arm.bin: $(BUILD_DIR)/ssh-internal.c $(BUILD_DIR)/bcrypt-pbkdf.c $(BUILD_DIR)/vterm-screen.c $(BUILD_DIR)/terminal-font.h $(wildcard src/*.h src/freestanding/*.h src/bcrypt/*.h) \
 		src/backend.c src/key.c src/entropy.c src/arm_runtime.c src/arm_entry.S src/blowfish_arm.S armlet.lkr Makefile
 	mkdir -p $(BUILD_DIR)/arm
 	set -e; i=0; for source in $(ARM_SOURCES); do \
@@ -144,6 +149,6 @@ host-test: $(BUILD_DIR)/host-test
 	$(BUILD_DIR)/host-test terminal
 	python3 tests/interop.py $(BUILD_DIR)/host-test
 
-$(BUILD_DIR)/host-test: $(BUILD_DIR)/ssh-internal.c $(BUILD_DIR)/bcrypt-pbkdf.c $(wildcard src/*.h src/bcrypt/*.h) \
+$(BUILD_DIR)/host-test: $(BUILD_DIR)/ssh-internal.c $(BUILD_DIR)/bcrypt-pbkdf.c $(BUILD_DIR)/vterm-screen.c $(wildcard src/*.h src/bcrypt/*.h) \
 		src/backend.c src/key.c src/entropy.c tests/host.c tests/terminal.c Makefile
 	$(HOST_CC) $(NATIVE_FLAGS) tests/host.c $(subst src/backend.c,tests/terminal.c,$(NATIVE_SOURCES)) -o $@

@@ -18,6 +18,10 @@ With the small 5×8 font, landscape reported 36×89 with the input area closed a
 
 Running `exit` from landscape fullscreen restored the status bar and returned to the connection form. After dismissing the closure message, the input area was still closed and could be reopened from the status bar.
 
+## Scrolling across a resize
+
+With the [row-offset build](E2.md#full-screen-scrolling-with-a-row-offset), a live SSH session scrolled numbered lines on both the primary and alternate screens. Entering fullscreen preserved alternate-screen lines 234–260 in order, and the remote shell reported 48×53. Leaving the alternate screen restored the primary output ending at line 160. Restoring the toolbar returned the shell to 28×53. History showed lines 129–156, and returning to live output allowed another command to run.
+
 ## Reproduce
 
 ```sh
