@@ -32,7 +32,7 @@ typedef struct {
     PtStylus stylus;
     PtKeyIO key_io;
     Char value[PT_PATH_MAX], secret[PT_PASSWORD_MAX], protection[PT_PASSWORD_MAX];
-    Char name[PT_LABEL_MAX], line_draft[256];
+    Char name[PT_LABEL_MAX], line_draft[PT_LINE_MAX + 1];
     uint8_t detail[36];
     UInt32 rows_id[PAGE_SIZE];
     Char rows_text[PAGE_SIZE][42];
@@ -967,15 +967,20 @@ static Int32 shell_layout(App *a, FormType *form, const RectangleType *bounds)
     return PT_OK;
 }
 
-static void term_send(App *a, UInt32 key)
+static void input_queued(App *a)
 {
-    UInt32 mods = a->ctrl ? PT_CTRL : 0;
     if (a->appearance.flags & PT_CURSOR_BLINK) cursor_reset(a);
-    if (pt_call(&a->arm, PT_INPUT, NULL, mods, key) != PT_OK) SndPlaySystemSound(sndError);
     if (a->ctrl) {
         a->ctrl = false;
         CtlSetLabel(object(Ctrl), "Ctrl");
     }
+}
+
+static void term_send(App *a, UInt32 key)
+{
+    if (pt_call(&a->arm, PT_INPUT, NULL, a->ctrl ? PT_CTRL : 0, key) == PT_OK)
+        input_queued(a);
+    else SndPlaySystemSound(sndError);
 }
 
 static Boolean shell_key(App *a, const EventType *e)
@@ -1052,7 +1057,7 @@ static void paste_into_line(App *a)
         notice("The clipboard has no text.");
         return;
     }
-    Char line[256];
+    Char line[PT_LINE_MAX + 1];
     UInt16 count = 0;
     for (UInt16 i = 0; i < length && count < sizeof(line) - 1; i++) {
         UInt8 c = (UInt8)copy[i];
@@ -1128,13 +1133,15 @@ static void shell_controls(App *a, UInt16 action)
         }
         break;
     case Send: {
-        Char line[256];
-        get_field(ShellText, line, sizeof(line));
-        for (const unsigned char *p = (const unsigned char *)line; *p; p++) term_send(a, *p);
-        term_send(a, PT_ENTER);
-        pt_wipe(line, sizeof(line));
-        set_field(ShellText, "");
-        FldDrawField(object(ShellText));
+        FieldType *field = object(ShellText);
+        UInt16 length = FldGetTextLength(field);
+        if (pt_call(&a->arm, PT_INPUT_LINE, FldGetTextPtr(field), length,
+                    a->ctrl ? PT_CTRL : 0) != PT_OK) {
+            notice("Input is busy. Try Send again.");
+            break;
+        }
+        input_queued(a);
+        FldDelete(field, 0, length);
         break;
     }
     case Disconnect:

@@ -72,7 +72,7 @@ make PALM_TOOLCHAIN_ROOT=/path/to/palm-toolchain
 make test PALM_TOOLCHAIN_ROOT=/path/to/palm-toolchain
 ```
 
-`make test` validates the PRC, 68K relocations, and ARM resources, checks stylus input and seed mixing, and checks Ed25519 import, encryption, and generation against desktop OpenSSH. For an additional local test against a disposable OpenSSH test server, run either command with a synthetic test account. The test opens a PTY and transfers enough output to exercise rekeying when the test server uses `RekeyLimit 64K`.
+`make test` validates the PRC, 68K relocations, and ARM resources. It checks terminal redraws, colors, queued input, stylus input, and seed mixing offline, and checks Ed25519 import, encryption, and generation against desktop OpenSSH. For an additional local test against a disposable OpenSSH test server, run either command with a synthetic test account. The test opens a PTY and transfers enough output to exercise rekeying when the test server uses `RekeyLimit 64K`.
 
 ```sh
 build/host-test shell 14229 palmtest - terminal-test

@@ -114,17 +114,22 @@ UInt32 pt_profile_save(DmOpenRef db, const PtProfile *profile)
 {
     PtProfile saved;
     UInt16 index = 0;
-    UInt32 old;
-    while ((old = pt_record_find(db, PT_RECORD_PROFILE, &index, &saved, sizeof(saved)))) {
+    UInt32 id;
+    while ((id = pt_record_find(db, PT_RECORD_PROFILE, &index, &saved, sizeof(saved)))) {
         if (profile_valid(&saved) && !StrCaselessCompare(saved.host, profile->host) &&
             !StrCompare(saved.port, profile->port) && !StrCompare(saved.user, profile->user)) {
-            if (saved.key == profile->key) return old;
-            break;
+            if (saved.key == profile->key) return id;
+            UInt16 current = index - 1;
+            MemHandle h = DmGetRecord(db, current);
+            if (!h) return 0;
+            void *p = MemHandleLock(h);
+            Boolean ok = p && !DmWrite(p, HeaderBytes, profile, sizeof(*profile));
+            if (p) MemHandleUnlock(h);
+            if (DmReleaseRecord(db, current, ok)) return 0;
+            return ok ? id : 0;
         }
     }
-    UInt32 created = pt_record_save(db, PT_RECORD_PROFILE, profile, sizeof(*profile), NULL, 0);
-    if (created && old) pt_record_remove(db, old, PT_RECORD_PROFILE);
-    return created;
+    return pt_record_save(db, PT_RECORD_PROFILE, profile, sizeof(*profile), NULL, 0);
 }
 
 UInt32 pt_pin_find(DmOpenRef db, const PtProfile *profile, uint8_t fingerprint[32])

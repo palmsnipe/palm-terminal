@@ -95,19 +95,45 @@ void *calloc(size_t count, size_t size)
     return p;
 }
 
-void *memcpy(void *dest, const void *source, size_t length)
+/* libvterm scrolls by moving aligned rows of screen cells. ARMv4T needs
+ * aligned word accesses, and the copied objects can have any type. */
+typedef uint32_t CopyWord __attribute__((__may_alias__));
+
+static void *copy_forward(void *dest, const void *source, size_t length)
 {
     uint8_t *out = dest;
     const uint8_t *in = source;
+    if ((((uintptr_t)out | (uintptr_t)in) & 3) == 0) {
+        while (length >= sizeof(CopyWord)) {
+            *(CopyWord *)out = *(const CopyWord *)in;
+            out += sizeof(CopyWord);
+            in += sizeof(CopyWord);
+            length -= sizeof(CopyWord);
+        }
+    }
     while (length--) *out++ = *in++;
     return dest;
+}
+
+void *memcpy(void *dest, const void *source, size_t length)
+{
+    return copy_forward(dest, source, length);
 }
 
 void *memmove(void *dest, const void *source, size_t length)
 {
     uint8_t *out = dest;
     const uint8_t *in = source;
-    if ((uintptr_t)out <= (uintptr_t)in) return memcpy(dest, source, length);
+    if (out == in) return dest;
+    /* Only a destination inside the source range needs a backward copy. */
+    if ((uintptr_t)out - (uintptr_t)in >= length)
+        return copy_forward(out, in, length);
+    if ((((uintptr_t)(out + length) | (uintptr_t)(in + length)) & 3) == 0) {
+        while (length >= sizeof(CopyWord)) {
+            length -= sizeof(CopyWord);
+            *(CopyWord *)(out + length) = *(const CopyWord *)(in + length);
+        }
+    }
     while (length) {
         --length;
         out[length] = in[length];

@@ -114,6 +114,6 @@ void pt_arm_close(PtArm *arm)
 
 void pt_wipe(void *p, size_t size)
 {
-    volatile uint8_t *bytes = p;
-    while (size--) *bytes++ = 0;
+    /* The Palm OS trap also keeps the erase observable after the last use. */
+    if (size) MemSet(p, size, 0);
 }

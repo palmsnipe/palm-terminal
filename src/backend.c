@@ -20,7 +20,7 @@ typedef struct {
 } HistoryRow;
 
 typedef struct {
-    uint32_t count;
+    uint32_t start, count;
     uint8_t bytes[NET_BUFFER];
 } Queue;
 
@@ -54,7 +54,11 @@ static uint32_t append(Queue *q, const void *p, uint32_t n)
 {
     uint32_t room = sizeof(q->bytes) - q->count;
     if (n > room) n = room;
-    memcpy(q->bytes + q->count, p, n);
+    if (q->start + q->count + n > sizeof(q->bytes)) {
+        memmove(q->bytes, q->bytes + q->start, q->count);
+        q->start = 0;
+    }
+    memcpy(q->bytes + q->start + q->count, p, n);
     q->count += n;
     return n;
 }
@@ -62,13 +66,13 @@ static uint32_t append(Queue *q, const void *p, uint32_t n)
 static void remove_bytes(Queue *q, uint32_t count)
 {
     q->count -= count;
-    memmove(q->bytes, q->bytes + count, q->count);
+    q->start = q->count ? q->start + count : 0;
 }
 
 static uint32_t take(Queue *q, void *p, uint32_t n)
 {
     if (n > q->count) n = q->count;
-    memcpy(p, q->bytes, n);
+    memcpy(p, q->bytes + q->start, n);
     remove_bytes(q, n);
     return n;
 }
@@ -157,8 +161,8 @@ static void damage_all(Backend *s)
 static int damage(VTermRect rect, void *user)
 {
     Backend *s = user;
-    if (s->history_offset) return 1;
-    for (int row = rect.start_row; row < rect.end_row && row < (int)s->rows; row++)
+    int offset = (int)s->history_offset;
+    for (int row = rect.start_row + offset; row < rect.end_row + offset && row < (int)s->rows; row++)
         damage_row(s, row);
     return 1;
 }
@@ -254,7 +258,6 @@ static void trim_history(Backend *s, unsigned limit)
 static int push_history(int cols, const VTermScreenCell *cells, void *user)
 {
     Backend *s = user;
-    if (!s->history_limit) return 1;
     unsigned width = (unsigned)cols;
     size_t bytes = sizeof(HistoryRow) + width * PT_CELL_BYTES;
     HistoryRow *row = s->history_count < s->history_limit ? malloc(bytes) : NULL;
@@ -277,8 +280,13 @@ static int push_history(int cols, const VTermScreenCell *cells, void *user)
     row->cols = width < row->capacity ? width : row->capacity;
     for (unsigned col = 0; col < row->cols; col++)
         encode_cell(s, &cells[col], row->cells + col * PT_CELL_BYTES);
-    if (s->history_offset && s->history_offset < s->history_count) s->history_offset++;
-    else if (s->history_offset) damage_all(s);
+    if (s->history_offset && s->history_offset < s->history_count) {
+        /* A scroll can capture an edited row before libvterm reports its damage.
+         * Rows below a scrolling region can also move within our viewport. */
+        for (unsigned row_index = s->history_offset; row_index < s->rows; row_index++)
+            damage_row(s, row_index);
+        s->history_offset++;
+    } else if (s->history_offset) damage_all(s);
     return 1;
 }
 
@@ -291,14 +299,21 @@ static int clear_history(void *user)
     return 1;
 }
 
-static const VTermScreenCallbacks screen_callbacks = {
+static VTermScreenCallbacks screen_callbacks = {
     .damage = damage,
     .movecursor = cursor,
     .settermprop = term_property,
     .bell = bell,
-    .sb_pushline = push_history,
     .sb_clear = clear_history,
 };
+
+static void configure_history(Backend *s, unsigned option)
+{
+    s->history_limit = pt_history_limit(option);
+    trim_history(s, s->history_limit);
+    /* With no push callback libvterm skips extracting each departing cell. */
+    screen_callbacks.sb_pushline = s->history_limit ? push_history : NULL;
+}
 
 static void terminal_output(const char *data, size_t count, void *user)
 {
@@ -336,14 +351,16 @@ static void terminal_colors(Backend *s)
     VTermColor text, background;
     vterm_color_rgb(&text, a->text[0], a->text[1], a->text[2]);
     vterm_color_rgb(&background, a->background[0], a->background[1], a->background[2]);
-    vterm_screen_set_default_colors(s->screen, &text, &background);
-    vterm_state_set_bold_highbright(vterm_obtain_state(s->vterm),
-                                  (a->flags & PT_BRIGHT_BOLD) != 0);
+    /* The rasterizer resolves default colors from the appearance. Keep the
+     * cells' default flags intact, even when the current pen is an ANSI color. */
+    VTermState *state = vterm_obtain_state(s->vterm);
+    vterm_state_set_default_colors(state, &text, &background);
+    vterm_state_set_bold_highbright(state, (a->flags & PT_BRIGHT_BOLD) != 0);
 }
 
 static int terminal_open(Backend *s)
 {
-    s->history_limit = pt_history_limit(s->appearance.history);
+    configure_history(s, s->appearance.history);
     s->vterm = vterm_new_with_allocator((int)s->rows, (int)s->cols,
                                         &terminal_allocator, s);
     if (!s->vterm) return -1;
@@ -380,8 +397,7 @@ static int set_appearance(Backend *s, const PtAppearance *appearance, unsigned r
 {
     if (!s->screen || !pt_appearance_valid(appearance) || !pt_grid_valid(rows, cols))
         return PT_ERROR;
-    s->history_limit = pt_history_limit(appearance->history);
-    trim_history(s, s->history_limit);
+    configure_history(s, appearance->history);
     s->appearance = *appearance;
     terminal_colors(s);
     s->cursor_phase = 1;
@@ -680,7 +696,7 @@ static int step(Backend *s, uint8_t *details)
     }
     if (s->typed.count) {
         uint32_t count = s->typed.count > 512 ? 512 : s->typed.count;
-        int rc = wolfSSH_stream_send(s->ssh, s->typed.bytes, count);
+        int rc = wolfSSH_stream_send(s->ssh, s->typed.bytes + s->typed.start, count);
         if (rc > 0) remove_bytes(&s->typed, (uint32_t)rc);
         else if (!retryable(rc) && !retryable(wolfSSH_get_error(s->ssh))) {
             pt_put_le32(details, (uint32_t)wolfSSH_get_error(s->ssh));
@@ -712,14 +728,28 @@ static int step(Backend *s, uint8_t *details)
     return PT_ERROR;
 }
 
-static int keyboard(Backend *s, uint32_t key, uint32_t modifiers)
+static int keyboard(Backend *s, const uint8_t *line, uint32_t length,
+                    uint32_t key, uint32_t modifiers)
 {
-    if (!s->vterm || s->typed.count > sizeof(s->typed.bytes) - 32) return PT_ERROR;
+    const uint32_t max_before_key = sizeof(s->typed.bytes) - 32;
+    if (!s->vterm || length > PT_LINE_MAX || (length && !line) ||
+        s->typed.count > max_before_key) return PT_ERROR;
     static const VTermKey special[] = {
         VTERM_KEY_UP, VTERM_KEY_DOWN, VTERM_KEY_LEFT, VTERM_KEY_RIGHT, VTERM_KEY_ENTER,
         VTERM_KEY_BACKSPACE, VTERM_KEY_TAB, VTERM_KEY_ESCAPE, VTERM_KEY_DEL,
         VTERM_KEY_HOME, VTERM_KEY_END, VTERM_KEY_PAGEUP, VTERM_KEY_PAGEDOWN,
     };
+    uint32_t original_count = s->typed.count;
+    for (uint32_t i = 0; i < length; i++) {
+        vterm_keyboard_unichar(s->vterm, line[i], (VTermModifier)modifiers);
+        modifiers = 0;
+        /* A key can expand into a terminal escape sequence. Roll back the
+         * whole line if there isn't room for the next key, including Enter. */
+        if (s->typed.count > max_before_key) {
+            s->typed.count = original_count;
+            return PT_ERROR;
+        }
+    }
     if (s->history_offset) {
         s->history_offset = 0;
         damage_all(s);
@@ -818,7 +848,9 @@ int32_t pt_dispatch(uint32_t command, void *buffer, uint32_t size, uint32_t valu
         }
         return PT_OK;
     case PT_INPUT:
-        return keyboard(s, value, size);
+        return keyboard(s, NULL, 0, value, size);
+    case PT_INPUT_LINE:
+        return keyboard(s, buffer, size, PT_ENTER, value);
     case PT_DAMAGE: {
         PtFrame *frame = buffer;
         pt_put_le32(frame->rows, s->dirty[0]);

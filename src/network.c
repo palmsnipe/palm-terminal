@@ -44,8 +44,8 @@ UInt16 pt_net_poll(PtNet *net, const Char *host, UInt16 port)
             NetHostInfoPtr result = NetLibGetHostByName(net->ref, host, &dns,
                                      SysTicksPerSecond() / 4, &err);
             if (!result || !result->addrListP || !result->addrListP[0]) {
-                net->error = err;
-                return temporary(err) ? PT_NET_WORK : PT_NET_FAIL;
+                net->error = err ? err : netErrDNSNoRRS;
+                return temporary(err) || err == netErrDNSTimeout ? PT_NET_WORK : PT_NET_FAIL;
             }
             MemMove(&address.addr, result->addrListP[0], sizeof(address.addr));
         }

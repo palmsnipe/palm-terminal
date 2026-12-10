@@ -141,8 +141,9 @@ HOST_CC ?= clang
 .PHONY: host-test
 host-test: $(BUILD_DIR)/host-test
 	$(BUILD_DIR)/host-test stylus
+	$(BUILD_DIR)/host-test terminal
 	python3 tests/interop.py $(BUILD_DIR)/host-test
 
 $(BUILD_DIR)/host-test: $(BUILD_DIR)/ssh-internal.c $(BUILD_DIR)/bcrypt-pbkdf.c $(wildcard src/*.h src/bcrypt/*.h) \
-		src/backend.c src/key.c src/entropy.c tests/host.c Makefile
-	$(HOST_CC) $(NATIVE_FLAGS) tests/host.c $(NATIVE_SOURCES) -o $@
+		src/backend.c src/key.c src/entropy.c tests/host.c tests/terminal.c Makefile
+	$(HOST_CC) $(NATIVE_FLAGS) tests/host.c $(subst src/backend.c,tests/terminal.c,$(NATIVE_SOURCES)) -o $@

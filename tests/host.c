@@ -12,7 +12,9 @@
 #include <time.h>
 #include <unistd.h>
 
-static void check(int ok, const char *problem)
+void terminal_test(void);
+
+void check(int ok, const char *problem)
 {
     if (ok) return;
     fprintf(stderr, "%s\n", problem);
@@ -166,10 +168,9 @@ static int exercise(int sock, unsigned port, PtLogin *login, PtKeyIO *key, const
             check(pt_dispatch(PT_CONNECT, login, 0, 0) == PT_OK, "Pinned SSH setup failed");
             received = fed = sent = pending = 0;
         } else if (status == PT_CONNECTED) {
-            const char command[] = "stty size; yes data | head -c 100000; printf '\\033[2J\\033[Hverified-%s\\n' shell";
-            for (const char *p = command; *p; ++p)
-                check(pt_dispatch(PT_INPUT, NULL, 0, (uint8_t)*p) == PT_OK, "Terminal input failed");
-            pt_dispatch(PT_INPUT, NULL, 0, PT_ENTER);
+            char command[] = "stty size; yes data | head -c 100000; printf '\\033[2J\\033[Hverified-%s\\n' shell";
+            check(pt_dispatch(PT_INPUT_LINE, command, sizeof(command) - 1, 0) == PT_OK,
+                  "Terminal input line failed");
             phase = 1;
         } else if (status == PT_PROGRESS && phase == 1) {
             if (pt_dispatch(PT_ROW, row, sizeof(row), 0) == PT_OK) {
@@ -198,8 +199,12 @@ static int exercise(int sock, unsigned port, PtLogin *login, PtKeyIO *key, const
 
 int main(int argc, char **argv)
 {
-    check(argc >= 2, "Specify generate, import, shell, or stylus");
+    check(argc >= 2, "Specify generate, import, shell, stylus, or terminal");
     check(pt_dispatch(PT_BOOT, NULL, 0, 0) == PT_OK, "Native backend initialization failed");
+    if (!strcmp(argv[1], "terminal")) {
+        terminal_test();
+        return 0;
+    }
     seed_for_test();
     if (!strcmp(argv[1], "stylus")) {
         stylus_test();
